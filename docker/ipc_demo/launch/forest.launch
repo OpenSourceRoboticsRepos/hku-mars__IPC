@@ -1,0 +1,94 @@
+<!-- Headless version of IPC/launch/ipc.launch + mars_uav_sim/test_interface/launch/map_rc.launch:
+     forest point-cloud map (rc_forest.pcd), CPU LiDAR simulator (ikd-tree renderer, ENABLE_CUDA=false),
+     SO(3) quadrotor dynamics + SO(3) controller, IPC planner/controller at 100 Hz, and a monitor that sends
+     the goals (instead of clicking "3D goal" in RViz) and records the flight. -->
+<launch>
+    <arg name="map_size_x" value="40.0"/>
+    <arg name="map_size_y" value="20.0"/>
+    <arg name="map_size_z" value=" 5.0"/>
+    <arg name="goals"   default="40,0,1"/>
+    <arg name="timeout" default="90"/>
+    <arg name="dynobj"  default="0"/>
+    <arg name="odom_topic" value="/lidar_slam/odom" />
+
+    <param name="add_boundary" type="bool" value="false" />
+    <param name="is_bridge" type="bool" value="false" />
+    <param name="downsample_res" type="double" value="0.1" />
+    <node pkg="map_generator" name="map_pub" type="map_pub" output="screen"
+          args="$(find map_generator)/resource/rc_forest.pcd"/>
+
+    <node pkg="local_sensing_node" type="pcl_render_node" name="pcl_render_node" output="log">
+         <rosparam command="load" file="$(find local_sensing_node)/params/camera.yaml"/>
+         <remap from="~global_map" to="/map_generator/global_cloud"/>
+         <remap from="~odometry" to="$(arg odom_topic)"/>
+         <param name="is_360lidar" value="1"/>
+         <param name="sensing_horizon"  value="30.0" />
+         <param name="sensing_rate"     value="10.0"/>
+         <param name="estimation_rate"  value="10.0"/>
+         <param name="polar_resolution" value="0.2"/>
+         <param name="yaw_fov" value="360.0"/>
+         <param name="vertical_fov" value="60.0"/>
+         <param name="min_raylength" value="0.3"/>
+         <param name="livox_linestep" value="1.4"/>
+         <param name="curvature_limit" value="100.0"/>
+         <param name="hash_cubesize" value="5.0"/>
+         <param name="use_avia_pattern" value="0"/>
+         <param name="use_vlp32_pattern" value="0"/>
+         <param name="use_minicf_pattern" value="1"/>
+         <param name="downsample_res" value="0.1"/>
+         <param name="dynobj_enable" value="$(arg dynobj)"/>
+         <param name="dynobject_size" value="0.8"/>
+         <param name="dynobject_num" value="10"/>
+         <param name="dyn_mode" value="0"/>
+         <param name="dyn_velocity" value="1.0"/>
+         <param name="collisioncheck_enable" value="0"/>
+         <param name="collision_range" value="0.3"/>
+         <param name="output_pcd" value="0"/>
+         <param name="map/x_size" value="$(arg map_size_x)"/>
+         <param name="map/y_size" value="$(arg map_size_y)"/>
+         <param name="map/z_size" value="$(arg map_size_z)"/>
+    </node>
+
+    <node pkg="nodelet" type="nodelet" name="manager" args="manager" output="screen">
+         <param name="num_worker_threads" value="4"/>
+    </node>
+    <node pkg="nodelet" type="nodelet" name="so3_quadrotor" args="load so3_quadrotor/Nodelet manager" output="screen">
+        <rosparam file="$(find test_interface)/config/so3_quadrotor.yaml"/>
+        <param name="init_x" value="0.0" />
+        <param name="init_y" value="0.0" />
+        <param name="init_z" value="1.0" />
+        <remap from="~odom" to="/lidar_slam/odom"/>
+        <remap from="~so3cmd" to="so3_cmd"/>
+        <remap from="~imu" to="/lidar_slam/imu"/>
+        <remap from="~vis" to="vis"/>
+    </node>
+    <node pkg="nodelet" type="nodelet" name="so3_controller" args="load so3_controller/Nodelet manager" output="screen">
+        <rosparam file="$(find test_interface)/config/so3_controller.yaml"/>
+        <remap from="~odom" to="/lidar_slam/odom"/>
+        <remap from="~so3cmd" to="so3_cmd"/>
+        <remap from="~imu" to="/lidar_slam/imu"/>
+        <remap from="~position_cmd" to="/planning/pos_cmd"/>
+    </node>
+
+    <node pkg="ipc" type="ipc_node" name="ipc_node" output="screen">
+        <remap from="cmd"          to="/planning/pos_cmd"/>
+        <remap from="astar_path"   to="/astar/path"/>
+        <remap from="grid_map"     to="/astar/grid_map"/>
+        <remap from="sfc"          to="/mkr_arr"/>
+        <remap from="mpc_path"     to="/mpc/path"/>
+        <remap from="px4ctrl"      to="/mavros/setpoint_raw/attitude"/>
+        <remap from="goal_pub"     to="/mpc/goal"/>
+        <remap from="local_pc"     to="/pcl_render_node/cloud"/>
+        <remap from="odom"         to="/lidar_slam/odom"/>
+        <remap from="imu"          to="/lidar_slam/imu"/>
+        <remap from="goal"         to="/goal"/>
+        <remap from="rc_in"        to="/mavros/rc/in"/>
+        <rosparam command="load" file="$(find ipc)/config/param.yaml"/>
+    </node>
+
+    <node pkg="ipc_demo" type="forest_monitor.py" name="forest_monitor" output="screen" required="true">
+        <param name="pcd" value="$(find map_generator)/resource/rc_forest.pcd"/>
+        <param name="goals" value="$(arg goals)"/>
+        <param name="timeout" value="$(arg timeout)"/>
+    </node>
+</launch>

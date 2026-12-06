@@ -1,0 +1,48 @@
+<!-- Headless version of IPC/launch/ipc_avoid.launch + IPC/launch/fast_avoid.launch (paper Sec. IV-A benchmark):
+     ideal (perfect) drone model, wall + suddenly appearing object, goal 10 m ahead. No RViz. -->
+<launch>
+    <arg name="obs_dis" default="2.0"/>   <!-- triggering distance d_t [m] -->
+    <!-- reference speed: IPC samples MPC references every fsm/ref_dis path points (path_dis = 0.02 m) per
+         MPC step (0.1 s), so v_ref = ref_dis * 0.02 / 0.1; upstream param_avoid.yaml uses ref_dis 42 (8.4 m/s) -->
+    <arg name="v_ref"   default="8.4"/>
+    <arg name="pvaj_topic" default="/pvaj"/>
+
+    <node pkg="perfect_drone_sim" type="perfect_tracker" name="perfect_tracker" output="screen"/>
+
+    <node pkg="ipc" type="ipc_node" name="ipc_node" output="screen">
+        <remap from="cmd"          to="/planning/pos_cmd"/>
+        <remap from="astar_path"   to="/astar/path"/>
+        <remap from="grid_map"     to="/astar/grid_map"/>
+        <remap from="sfc"          to="/mkr_arr"/>
+        <remap from="mpc_path"     to="/mpc/path"/>
+        <remap from="px4ctrl"      to="/mavros/setpoint_raw/attitude"/>
+        <remap from="goal_pub"     to="/mpc/goal"/>
+        <remap from="local_pc"     to="/pcl_render_node/cloud"/>
+        <remap from="odom"         to="/lidar_slam/odom"/>
+        <remap from="imu"          to="/lidar_slam/imu"/>
+        <remap from="goal"         to="/goal"/>
+        <remap from="rc_in"        to="/mavros/rc/in"/>
+        <rosparam command="load" file="$(find ipc)/config/param_avoid.yaml"/>
+        <param name="fsm/ref_dis" value="$(eval int(round(float(arg('v_ref')) * 5)))"/>
+    </node>
+
+    <node pkg="ipc" type="fast_avoid" name="fast_avoid" output="screen">
+        <param name="resolusion"   value="0.1"/>
+        <param name="obs_dis"      value="$(arg obs_dis)"/>
+        <param name="obs_v"        value="10.0"/>
+        <param name="obs_x"        value="7.0"/>
+        <param name="obs_y"        value="0.0"/>
+        <param name="obs_z"        value="2.0"/>
+        <param name="obs_l"        value="0.2"/>
+        <param name="obs_w"        value="0.2"/>
+        <param name="obs_h"        value="4.0"/>
+        <remap from="odom"         to="/lidar_slam/odom"/>
+        <remap from="goal"         to="/goal"/>
+        <remap from="local_pc"     to="/pcl_render_node/cloud"/>
+        <remap from="map"          to="/map/cloud"/>
+        <remap from="obs"          to="/obs/cloud"/>
+        <!-- PVAJ_TOPIC=/planning/pos_cmd enables fast_avoid's dynamic-feasibility check (|a| > 20 m/s^2 = failure);
+             upstream leaves it unconnected (default) -->
+        <remap from="pvaj"         to="$(arg pvaj_topic)"/>
+    </node>
+</launch>
